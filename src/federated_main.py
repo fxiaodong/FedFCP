@@ -154,8 +154,10 @@ def main():
     timestamp = datetime.datetime.now().strftime("%m%d_%H%M")
     args = args_parser()
     # 设备初始化
-    if args.gpu != -1 and torch.cuda.is_available():
-        args.device = torch.device(f'cuda:{args.gpu}')
+    if torch.cuda.is_available():
+        args.device = torch.device('cuda')
+        torch.cuda.set_device(0)  # 适配Slurm逻辑索引，避免环境变量冲突
+        torch.cuda.empty_cache()  # 初始化前清理显存
     else:
         args.device = torch.device('cpu')
         # ===================== 新增：固定全局种子 =====================
@@ -274,9 +276,13 @@ def main():
             user_trainloaders[user_idx] = local_trainer.trainloader
 
             # 低精度客户端增强保护（Gemini认可的核心逻辑）
-            if user_idx in LOW_ACC_USERS:
-                preheat_epochs = 10  # 预热轮次从8→10
-                # 动态增加本地轮次（原+4→+2，避免过度拟合）
+            # 增强单类别客户端保护（极度Non-IID）+ 低精度客户端保护
+            user_labels = user_train_classes.get(user_idx, [])  # 获取当前用户训练类别
+            if len(user_labels) == 1:  # 识别单类别客户端（如客户端9）
+                preheat_epochs = 15  # 延长预热轮次，强化头初始化
+                args.local_ep_temp = args.local_ep + 5  # 大幅增加本地轮次，适配单一类别
+            elif user_idx in LOW_ACC_USERS:
+                preheat_epochs = 10  # 原有低精度客户端保护逻辑保留
                 args.local_ep_temp = args.local_ep + 2
             else:
                 preheat_epochs = 6
@@ -449,8 +455,8 @@ def main():
             max_acc = max(recent_accs)
             min_acc = min(recent_accs)
             acc_improve = max_acc - min_acc
-            if acc_improve <= 0.005:  # 精度提升≤0.5%
-                logger.info(f"❌ 连续{patience}轮精度提升≤0.5%，触发早停")
+            if acc_improve <= 0.001:  # 精度提升≤0.1%（ε=1000低噪声，延长训练挖掘潜力）
+                logger.info(f"❌ 连续{patience}轮精度提升≤0.1%，触发早停")
                 stop_training = True
         # 长时间运行显存清理
         gc.collect()
