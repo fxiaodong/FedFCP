@@ -66,6 +66,7 @@ def calc_path_loss(args, distance):
 def calc_gt_rate(args, gt_power, pl):
     """
     计算 GT 到 UAV 的上行传输速率 (Eq. 15)
+    输出：numpy数组格式的速率，可直接被 federated_main.py 用于动态秩 r 计算
     """
     # 将 dBm 转换为 mW
     gt_power_mw = 10 ** (gt_power / 10)
@@ -77,13 +78,14 @@ def calc_gt_rate(args, gt_power, pl):
     # 香农公式: R = B * log2(1 + SNR)
     rate = args.bandwidth * np.log2(1 + received_power / noise_power_mw)
 
-    # 保证最小速率 R_min (适配代码逻辑鲁棒性)
-    return np.maximum(rate, args.R_min)
+    # 保证最小速率 R_min，避免速率为0导致动态秩计算错误
+    return np.maximum(rate, args.R_min).astype(np.float32)  # 统一数据类型，提升兼容性
 
 
 def pso_uav_optimize(args, gt_coords, gt_powers):
     """
     PSO 粒子群算法：优化 UAV 的 (x, y) 坐标以最大化系统平均速率 (csmcFL 问题 P2)
+    输出：优化后的UAV位置 + 各GT的信道速率（适配 FedFCP 动态秩计算）
     """
     np.random.seed(args.seed)
 
@@ -130,7 +132,7 @@ def pso_uav_optimize(args, gt_coords, gt_powers):
                 gbest_val = current_fitness
                 gbest_pos = particles[i].copy()
 
-    # 计算最终最优位置下的所有 GT 的具体速率
+    # 计算最终最优位置下的所有 GT 的具体速率（用于 FedFCP 动态秩计算）
     final_dists = calc_distance(gbest_pos, gt_coords, args)
     final_pl = calc_path_loss(args, final_dists)
     final_rates = calc_gt_rate(args, gt_powers, final_pl)

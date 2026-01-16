@@ -36,12 +36,20 @@ class PlotManagerExp1:
             file_path = os.path.join(path, f)
             try:
                 res = torch.load(file_path, map_location=torch.device('cpu'))
-                # 统一标识符
-                if 'FedLRP' in f:
+                # 1. 截取前200轮（统一对比轮数）
+                max_rounds = 200
+                if 'test_acc' in res and len(res['test_acc']) > max_rounds:
+                    res['test_acc'] = res['test_acc'][:max_rounds]
+                if 'cumulative_bits' in res and len(res['cumulative_bits']) > max_rounds:
+                    res['cumulative_bits'] = res['cumulative_bits'][:max_rounds]
+
+                # 2. 不区分大小写匹配文件名（解决IID中FedLrp识别失败的问题）
+                f_lower = f.lower()
+                if 'fedlrp' in f_lower:
                     res['label'] = 'FedLRP (Ours, R=64)'
                     res['color'] = '#D62728'
                     res['marker'] = 'o'
-                elif 'dp_fedavg' in f:
+                elif 'dp_fedavg' in f_lower:
                     res['label'] = 'FedAvg + DP (Baseline)'
                     res['color'] = '#7F7F7F'
                     res['marker'] = 's'
@@ -58,11 +66,11 @@ class PlotManagerExp1:
 
         # --- 左图: Non-IID (Exp 1.1 vs 1.3) ---
         self._plot_curve_on_ax(ax1, self.non_iid_results,
-                               "Convergence in Non-IID Setting (epsilon=10)")
+                               "Convergence in Non-IID Setting (epsilon=25)")
 
         # --- 右图: IID (Exp 1.2 vs 1.4) ---
         self._plot_curve_on_ax(ax2, self.iid_results,
-                               "Convergence in IID Setting (epsilon=10)")
+                               "Convergence in IID Setting (epsilon=25)")
 
         plt.tight_layout()
         save_path = os.path.join(self.plot_dir, "exp1_accuracy_convergence.png")
